@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mineraliensammlung</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Mineralien">
+<meta name="theme-color" content="#070b14">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+:root{color-scheme:dark;--bg:#070b14;--card:#111a2b;--line:#213654;--txt:#e1ecfa;--dim:#8296b4;--cyan:#00e5ff;--vio:#b282ff;--grn:#46ffb4;--red:#ff6b81}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(90% 40% at 50% 0,#10233f,transparent) var(--bg);color:var(--txt);font:15px/1.45 'Avenir Next',system-ui,sans-serif;min-height:100vh}
+h1,h2,.num{font-family:Futura,'Avenir Next',system-ui,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+input,select,textarea{width:100%;background:#0a1120;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:16px;min-height:44px}
+:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+button{cursor:pointer;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;min-height:44px}
+button.main{background:var(--cyan);border-color:var(--cyan);color:#00131a;font-weight:600}
+button.danger{color:var(--red)}
+button:disabled{opacity:.5}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+main{max-width:900px;margin:auto;padding:18px 14px 110px}
+h1{font-size:20px;letter-spacing:.12em;color:var(--cyan);text-shadow:0 0 14px #00e5ff88;margin:0 0 14px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+.stats div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;min-width:0}
+.stats small{display:block;color:var(--dim);font-size:12px}
+.stats .num{font-size:15px;overflow-wrap:anywhere}
+.filters{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}
+.filters input{grid-column:1/-1}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.tile{padding:0;text-align:left;overflow:hidden;border-radius:14px;display:flex;flex-direction:column;align-items:stretch}
+.tile:hover{border-color:var(--cyan);box-shadow:0 0 16px #00e5ff44}
+.pic{aspect-ratio:1;background:#0a1120;display:grid;place-items:center;font-size:44px;color:var(--line);width:100%}
+.pic img{width:100%;height:100%;object-fit:cover}
+.tile span{padding:0 10px;overflow-wrap:anywhere}
+.tile .n{font-weight:600;padding-top:8px}
+.tile .f{color:var(--dim);font-size:13px}
+.tile .p{color:var(--grn);padding-bottom:10px;margin-top:4px}
+#msg{color:var(--dim);text-align:center;padding:36px 10px}
+.bar{position:fixed;inset:auto 0 0;padding:12px 14px calc(12px + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--bg) 40%);display:flex;justify-content:center;gap:8px}
+.bar .main{flex:1;max-width:360px;box-shadow:0 0 20px #00e5ff66}
+</style>
+<main>
+  <h1>MINERALIEN</h1>
+  <div class="stats">
+    <div><small>Stücke</small><span class="num" id="sCount">–</span></div>
+    <div><small>Ausgegeben</small><span class="num" id="sPaid" style="color:var(--grn)">–</span></div>
+    <div><small>Schätzwert</small><span class="num" id="sValue" style="color:var(--vio)">–</span></div>
+  </div>
+  <div class="filters">
+    <input id="q" type="search" placeholder="Name, Fundort, Land, Farbe …" aria-label="Suchen">
+    <select id="fsys" aria-label="Kristallsystem filtern"></select>
+    <select id="sort" aria-label="Sortieren">
+      <option value="new">Neueste zuerst</option><option value="name">Name A–Z</option>
+      <option value="price">Preis absteigend</option><option value="rating">Beste Qualität</option>
+    </select>
+  </div>
+  <div id="grid"></div>
+  <div id="msg">Sammlung wird geladen …</div>
+</main>
+<div class="bar"><button id="backupBtn">Sicherung</button><button class="main" id="add" disabled>+ Neues Mineral</button></div>
+
+<style>
+dialog{width:min(560px,100%);max-width:100%;max-height:92dvh;margin:auto auto 0;border:1px solid var(--cyan);border-bottom:0;border-radius:18px 18px 0 0;background:var(--card);color:var(--txt);padding:16px 16px calc(20px + env(safe-area-inset-bottom));overflow-y:auto}
+dialog::backdrop{background:#000b}
+h2{font-size:17px;margin:0 0 12px;color:var(--cyan);overflow-wrap:anywhere}
+form{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+label{font-size:13px;color:var(--dim);min-width:0}
+label input,label select,label textarea{margin-top:4px;color:var(--txt)}
+.wide{grid-column:1/-1}
+.actions{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.actions button{flex:1}
+#preview{max-height:200px;max-width:100%;border-radius:12px;display:block;margin-bottom:8px}
+#vimg{width:100%;border-radius:12px;margin-bottom:12px}
+dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0 0 14px}
+dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
+#err{color:var(--red);grid-column:1/-1;margin:0}
+</style>
+<dialog id="view" aria-labelledby="vname">
+  <h2 id="vname"></h2>
+  <img id="vimg" alt="">
+  <dl id="vlist"></dl>
+  <div class="actions">
+    <button id="vclose">Schließen</button><button class="danger" id="vdel">Löschen</button><button class="main" id="vedit">Bearbeiten</button>
+  </div>
+</dialog>
+<dialog id="edit" aria-labelledby="etitle">
+  <h2 id="etitle"></h2>
+  <form id="form">
+    <div class="wide">
+      <img id="preview" alt="Ausgewähltes Foto" hidden>
+      <label id="photoLabel">Foto (aufnehmen oder auswählen)<input type="file" id="photo" accept="image/*"></label>
+    </div>
+    <div id="fields" style="display:contents"></div>
+    <p id="err" role="alert"></p>
+    <div class="actions"><button type="button" id="cancel">Abbrechen</button><button class="main" id="save">Speichern</button></div>
+  </form>
+</dialog>
+
+<dialog id="bk" aria-labelledby="bkh">
+  <h2 id="bkh">Sicherung</h2>
+  <p>Deine Daten liegen nur auf diesem Gerät. Sichere sie regelmäßig, z. B. in iCloud Drive.</p>
+  <p id="bkinfo" role="status"></p>
+  <div style="display:grid;gap:8px">
+    <button class="main" id="bsave">Sicherung mit Fotos speichern</button>
+    <button id="bload">Sicherung wiederherstellen</button>
+    <button id="bcsv">Als CSV-Liste speichern (ohne Fotos)</button>
+    <button id="bclose">Schließen</button>
+  </div>
+  <input type="file" id="bfile" accept=".json,application/json" hidden>
+</dialog>
+<script>
+const $=id=>document.getElementById(id);
+const F=[["name","Mineral","text",1],["ort","Fundort / Mine","text",1],["land","Land"],["preis","Kaufpreis (€)","num"],["datum","Kaufdatum","date"],
+["quelle","Bezugsquelle",["Mineralienbörse","Händler","Online","Selbstfund","Tausch","Geschenk","Erbstück"]],["wert","Schätzwert (€)","num"],
+["sterne","Qualität",["★","★★","★★★","★★★★","★★★★★"]],["system","Kristallsystem",["Kubisch","Tetragonal","Hexagonal","Trigonal","Orthorhombisch","Monoklin","Triklin","Amorph"]],
+["farbe","Farbe"],["haerte","Mohshärte"],["gewicht","Gewicht (g)","num"],["masse","Maße (cm)"],["fluor","Fluoreszenz",["Keine","Blau","Grün","Rot","Gelb","Weiß","Mehrfarbig"]],
+["zert","Zertifikat",["Ja","Nein"]],["lager","Lagerplatz"],["inv","Inventar-Nr."],["notiz","Notizen","area",1]];
+const euro=n=>new Intl.NumberFormat("de-DE",{style:"currency",currency:"EUR"}).format(n);
+const num=s=>{let t=String(s??"").replace(/[€\s]/g,"");if(t.includes(","))t=t.replace(/\./g,"").replace(",",".");return t===""?null:Number(t)};
+const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
+const urls=new Map();
+const src=m=>{if(!urls.has(m.foto))urls.set(m.foto,URL.createObjectURL(m.foto));return urls.get(m.foto)};
+let items=[],db,current=null,editing=null,busy=false,file=null,previewUrl=null;
+
+for(const [k,label,type,wide] of F){
+  const l=el("label",wide?"wide":"",label);let i;
+  if(Array.isArray(type)){i=el("select");for(const o of ["",...type])i.add(new Option(o||"–",o))}
+  else if(type==="area"){i=el("textarea");i.rows=3}
+  else{i=el("input");i.type=type==="date"?"date":"text";if(type==="num")i.inputMode="decimal"}
+  i.id="f_"+k;if(k==="name")i.required=true;l.append(i);$("fields").append(l);
+}
+$("fsys").add(new Option("Alle Systeme",""));
+for(const s of F[8][2])$("fsys").add(new Option(s,s));
+
+function render(){
+  const q=$("q").value.trim().toLowerCase(),sys=$("fsys").value,sort=$("sort").value;
+  const list=items.filter(m=>(!sys||m.system===sys)&&[m.name,m.ort,m.land,m.farbe,m.inv,m.lager,m.notiz].join(" ").toLowerCase().includes(q));
+  list.sort((a,b)=>sort==="name"?String(a.name).localeCompare(b.name,"de"):sort==="price"?(b.preis||0)-(a.preis||0):sort==="rating"?String(b.sterne||"").length-String(a.sterne||"").length:(b.created||0)-(a.created||0));
+  $("sCount").textContent=items.length;
+  $("sPaid").textContent=euro(items.reduce((s,m)=>s+(Number(m.preis)||0),0));
+  $("sValue").textContent=euro(items.reduce((s,m)=>s+(Number(m.wert)||0),0));
+  $("grid").replaceChildren(...list.map(m=>{
+    const b=el("button","tile"),p=el("div","pic");
+    if(m.foto){const i=el("img");i.src=src(m);i.alt="";i.loading="lazy";p.append(i)}else p.textContent="◇";
+    b.append(p,el("span","n",m.name),el("span","f",[m.ort,m.land].filter(Boolean).join(", ")),el("span","p",m.preis!=null?euro(m.preis):"–"));
+    b.onclick=()=>show(m.id);return b;
+  }));
+  $("msg").hidden=list.length>0;
+  $("msg").textContent=items.length?"Kein Treffer. Ändere Suche oder Filter.":"Noch keine Mineralien. Tippe auf »+ Neues Mineral«.";
+}
+function show(id){
+  const m=items.find(x=>x.id===id);if(!m)return;current=id;
+  $("vname").textContent=m.name;$("vimg").hidden=!m.foto;if(m.foto)$("vimg").src=src(m);
+  $("vlist").replaceChildren();
+  for(const [k,label] of F.slice(1)){let v=m[k];if(v==null||v==="")continue;
+    if(k==="preis"||k==="wert")v=euro(v);if(k==="datum")v=String(v).split("-").reverse().join(".");
+    $("vlist").append(el("dt","",label),el("dd","",v))}
+  resetDel();$("view").showModal();
+}
+function resetDel(){$("vdel").textContent="Löschen";delete $("vdel").dataset.sure}
+function setPreview(url){$("preview").hidden=!url;if(url)$("preview").src=url}
+function openForm(m){
+  editing=m;file=null;$("form").reset();$("err").textContent="";
+  $("etitle").textContent=m?"Bearbeiten":"Neues Mineral";
+  for(const [k,,type] of F){let v=m?.[k]??"";if(type==="num")v=String(v).replace(".",",");$("f_"+k).value=v}
+  setPreview(m?.foto?src(m):null);
+  $("edit").showModal();
+}
+async function shrink(f){
+  const url=URL.createObjectURL(f),img=new Image();img.src=url;
+  try{await img.decode();const s=Math.min(1,1400/Math.max(img.width,img.height)),c=el("canvas");
+    c.width=Math.round(img.width*s);c.height=Math.round(img.height*s);c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+    return await new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error("Bild")),"image/jpeg",.85))}
+  finally{URL.revokeObjectURL(url)}
+}
+$("photo").onchange=()=>{file=$("photo").files[0]||null;if(previewUrl)URL.revokeObjectURL(previewUrl);
+  previewUrl=file?URL.createObjectURL(file):null;setPreview(previewUrl||(editing?.foto?src(editing):null))};
+$("form").onsubmit=async e=>{
+  e.preventDefault();if(busy)return;
+  const data={};
+  for(const [k,label,type] of F){let v=$("f_"+k).value.trim();
+    if(type==="num"){v=num(v);if(Number.isNaN(v)){$("err").textContent=label+": bitte eine Zahl eingeben.";return}}
+    data[k]=v}
+  if(!data.name){$("err").textContent="Bitte gib dem Mineral einen Namen.";return}
+  busy=true;$("save").disabled=true;$("save").textContent="Speichert …";$("err").textContent="";
+  try{
+    data.foto=file?await shrink(file):(editing?.foto||null);
+    data.created=editing?.created||Date.now();
+    data.id=editing?.id||"m"+Date.now()+Math.random().toString(36).slice(2,7);
+    await tx("readwrite",st=>st.put(data));await reload();$("edit").close();
+  }catch(x){$("err").textContent="Speichern hat nicht geklappt. Ist auf dem iPhone noch Speicher frei?"}
+  busy=false;$("save").disabled=false;$("save").textContent="Speichern";
+};
+$("vdel").onclick=async()=>{
+  if(!$("vdel").dataset.sure){$("vdel").dataset.sure=1;$("vdel").textContent="Wirklich löschen?";return}
+  const m=items.find(x=>x.id===current);if(!m)return;
+  try{await tx("readwrite",st=>st.delete(m.id));await reload();$("view").close()}
+  catch(x){$("vdel").textContent="Fehler – erneut tippen"}
+};
+$("vedit").onclick=()=>{const m=items.find(x=>x.id===current);$("view").close();openForm(m)};
+$("vclose").onclick=()=>$("view").close();
+$("cancel").onclick=()=>$("edit").close();
+$("add").onclick=()=>openForm(null);
+for(const id of ["q","fsys","sort"])$(id).addEventListener("input",render);
+// Datenbank auf dem Gerät
+const open=()=>new Promise((ok,no)=>{const r=indexedDB.open("mineralien",1);
+  r.onupgradeneeded=()=>r.result.createObjectStore("minerals",{keyPath:"id"});
+  r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+const tx=(mode,fn)=>new Promise((ok,no)=>{const t=db.transaction("minerals",mode),r=fn(t.objectStore("minerals"));
+  t.oncomplete=()=>ok(r?.result);t.onerror=t.onabort=()=>no(t.error)});
+async function reload(){items=await tx("readonly",st=>st.getAll());urls.forEach(u=>URL.revokeObjectURL(u));urls.clear();render()}
+
+// Sicherung
+const toData=b=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(b)});
+function fromData(u){const m=/^data:(image\/[a-z]+);base64,(.*)$/.exec(u||"");if(!m)return null;
+  return new Blob([Uint8Array.from(atob(m[2]),c=>c.charCodeAt(0))],{type:m[1]})}
+const info=t=>$("bkinfo").textContent=t;
+let ready=null;
+async function give(name,text,type){
+  const f=new File([text],name,{type});
+  if(navigator.canShare?.({files:[f]})){
+    try{await navigator.share({files:[f]});ready=null;info("Fertig.");return}
+    catch(e){if(e.name==="AbortError"){info("Abgebrochen.");return}
+      ready=[name,text,type];info("Bitte tippe noch einmal auf denselben Knopf.");return}
+  }
+  const a=el("a");a.href=URL.createObjectURL(f);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);info("Datei gespeichert.");
+}
+const today=()=>new Date().toLocaleDateString("sv");
+$("backupBtn").onclick=()=>{ready=null;info(items.length+" Stücke gespeichert.");$("bk").showModal()};
+$("bclose").onclick=()=>$("bk").close();
+$("bsave").onclick=async()=>{
+  if(ready?.[2]==="application/json")return give(...ready);
+  info("Sicherung wird erstellt …");
+  const out=[];for(const m of items)out.push({...m,foto:m.foto?await toData(m.foto):null});
+  await give("Mineralien-Sicherung-"+today()+".json",JSON.stringify({app:"mineralien",minerals:out}),"application/json");
+};
+$("bcsv").onclick=()=>{
+  const cell=v=>{let s=String(v??"");if(typeof v==="number")s=s.replace(".",",");else if(/^[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
+  const rows=[F.map(f=>cell(f[1])),...items.map(m=>F.map(f=>cell(m[f[0]])))];
+  give("Mineraliensammlung-"+today()+".csv","\ufeff"+rows.map(r=>r.join(";")).join("\r\n"),"text/csv");
+};
+$("bload").onclick=()=>$("bfile").click();
+$("bfile").onchange=async()=>{
+  const f=$("bfile").files[0];$("bfile").value="";if(!f)return;
+  try{
+    const d=JSON.parse(await f.text());if(d.app!=="mineralien"||!Array.isArray(d.minerals))throw 0;
+    const rows=d.minerals.filter(m=>m&&typeof m.id==="string"&&typeof m.name==="string").map(m=>({...m,foto:fromData(m.foto),
+      preis:typeof m.preis==="number"?m.preis:null,wert:typeof m.wert==="number"?m.wert:null}));
+    await tx("readwrite",st=>{rows.forEach(r=>st.put(r))});await reload();info(rows.length+" Stücke wiederhergestellt.");
+  }catch(x){info("Diese Datei ist keine gültige Sicherung.")}
+};
+
+(async()=>{
+  try{db=await open();await reload();$("add").disabled=false}
+  catch(x){$("msg").hidden=false;$("msg").textContent="Speicher nicht verfügbar. Nutze Safari ohne privaten Modus."}
+  navigator.storage?.persist?.();
+})();
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");
+</script>
+</body>
+</html>
