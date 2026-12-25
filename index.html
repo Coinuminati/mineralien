@@ -65,6 +65,7 @@ h1{font-size:20px;letter-spacing:.12em;color:var(--cyan);text-shadow:0 0 14px #0
       <option value="price">Preis absteigend</option><option value="rating">Beste Qualität</option>
     </select>
   </div>
+  <button id="mapBtn" style="width:100%;margin-bottom:14px;border-color:var(--cyan)">◎ Fundorte auf der Karte</button>
   <div id="grid"></div>
   <div id="msg">Sammlung wird geladen …</div>
 </main>
@@ -89,6 +90,8 @@ dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
 <dialog id="view" aria-labelledby="vname">
   <h2 id="vname"></h2>
   <img id="vimg" alt="">
+  <div id="vmap" class="mini"></div>
+  <p id="vpos" class="hint"></p>
   <dl id="vlist"></dl>
   <div class="actions">
     <button id="vclose">Schließen</button><button class="danger" id="vdel">Löschen</button><button class="main" id="vedit">Bearbeiten</button>
@@ -102,6 +105,7 @@ dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
       <label id="photoLabel">Foto (aufnehmen oder auswählen)<input type="file" id="photo" accept="image/*"></label>
     </div>
     <div id="fields" style="display:contents"></div>
+    <div class="wide"><div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" id="pick">◎ Punkt auf Karte setzen</button><button type="button" id="unpick">Punkt automatisch suchen</button></div><p id="posinfo" class="hint" role="status"></p></div>
     <p id="err" role="alert"></p>
     <div class="actions"><button type="button" id="cancel">Abbrechen</button><button class="main" id="save">Speichern</button></div>
   </form>
@@ -119,6 +123,24 @@ dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
   </div>
   <input type="file" id="bfile" accept=".json,application/json" hidden>
 </dialog>
+<style>
+.hint{color:var(--dim);font-size:13px;margin:6px 0 10px}
+svg.world{display:block;width:100%;background:#060a13;border:1px solid var(--line);border-radius:12px}
+svg.world path{fill:#132440;stroke:#2f6f9f;stroke-width:1px;vector-effect:non-scaling-stroke}
+svg.world circle{fill:var(--cyan);stroke:#fff;stroke-width:1.5px;vector-effect:non-scaling-stroke;filter:drop-shadow(0 0 4px #00e5ff)}
+svg.world circle.rough{fill:#00e5ff33;stroke:var(--cyan)}
+.mini svg{height:200px}
+#mapdlg svg{height:60dvh;touch-action:none;user-select:none;-webkit-user-select:none}
+.zoom{display:flex;gap:8px;margin-top:8px}.zoom button{flex:1}
+</style>
+<dialog id="mapdlg" aria-labelledby="mtitle">
+  <h2 id="mtitle"></h2>
+  <p id="mhint" class="hint"></p>
+  <div id="mbox"></div>
+  <div class="zoom"><button id="zin" aria-label="Vergrößern">+</button><button id="zout" aria-label="Verkleinern">−</button><button id="mclose">Abbrechen</button><button class="main" id="mok">Übernehmen</button></div>
+  <p class="hint">Ortssuche © OpenStreetMap-Mitwirkende</p>
+</dialog>
+<script src="map.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const F=[["name","Mineral","text",1],["ort","Fundort / Mine","text",1],["land","Land"],["preis","Kaufpreis (€)","num"],["datum","Kaufdatum","date"],
@@ -166,12 +188,12 @@ function show(id){
   for(const [k,label] of F.slice(1)){let v=m[k];if(v==null||v==="")continue;
     if(k==="preis"||k==="wert")v=euro(v);if(k==="datum")v=String(v).split("-").reverse().join(".");
     $("vlist").append(el("dt","",label),el("dd","",v))}
-  resetDel();$("view").showModal();
+  showPos(m);resetDel();$("view").showModal();locate();
 }
 function resetDel(){$("vdel").textContent="Löschen";delete $("vdel").dataset.sure}
 function setPreview(url){$("preview").hidden=!url;if(url)$("preview").src=url}
 function openForm(m){
-  editing=m;file=null;$("form").reset();$("err").textContent="";
+  editing=m;file=null;choice=undefined;$("form").reset();$("err").textContent="";$("posinfo").textContent=m?posText(m):"Wird nach dem Speichern automatisch gesucht (mit Internet).";
   $("etitle").textContent=m?"Bearbeiten":"Neues Mineral";
   for(const [k,,type] of F){let v=m?.[k]??"";if(type==="num")v=String(v).replace(".",",");$("f_"+k).value=v}
   setPreview(m?.foto?src(m):null);
@@ -198,7 +220,10 @@ $("form").onsubmit=async e=>{
     data.foto=file?await shrink(file):(editing?.foto||null);
     data.created=editing?.created||Date.now();
     data.id=editing?.id||"m"+Date.now()+Math.random().toString(36).slice(2,7);
-    await tx("readwrite",st=>st.put(data));await reload();$("edit").close();
+    const prev=items.find(x=>x.id===data.id);
+    if(choice)Object.assign(data,choice,{pos:"manuell"});
+    else if(choice===undefined&&prev&&prev.ort===data.ort&&prev.land===data.land)Object.assign(data,{lat:prev.lat,lon:prev.lon,pos:prev.pos});
+    await tx("readwrite",st=>st.put(data));await reload();$("edit").close();locate();
   }catch(x){$("err").textContent="Speichern hat nicht geklappt. Ist auf dem iPhone noch Speicher frei?"}
   busy=false;$("save").disabled=false;$("save").textContent="Speichern";
 };
@@ -213,6 +238,98 @@ $("vclose").onclick=()=>$("view").close();
 $("cancel").onclick=()=>$("edit").close();
 $("add").onclick=()=>openForm(null);
 for(const id of ["q","fsys","sort"])$(id).addEventListener("input",render);
+// Karte: x = Längengrad, y = -Breitengrad
+const NS="http://www.w3.org/2000/svg";
+const svg=(tag,a)=>{const e=document.createElementNS(NS,tag);for(const k in a)e.setAttribute(k,a[k]);return e};
+const has=m=>Number.isFinite(m?.lat)&&Number.isFinite(m?.lon);
+function world(){const s=svg("svg",{class:"world",viewBox:"-180 -90 360 180"});s.append(svg("path",{d:WORLD}));return s}
+const dot=m=>svg("circle",{cx:m.lon,cy:-m.lat,class:m.pos==="land"?"rough":""});
+const posText=m=>!m.ort&&!m.land&&!has(m)?"":!has(m)?(m.pos==="nf"?"Ort nicht gefunden. Setze den Punkt beim Bearbeiten selbst.":"Ort wird gesucht, sobald Internet da ist."):
+  m.pos==="land"?"Nur ungefähr (Mitte des Landes).":m.pos==="manuell"?"Punkt selbst gesetzt.":"Automatisch gefunden. Bitte kurz prüfen.";
+
+let map=null,box,marks=[],picked=null,picking=false;
+function view(x,y,w){
+  w=Math.min(360,Math.max(2,w));const h=w*(map.clientHeight/map.clientWidth||.5);
+  box={x:Math.max(-180,Math.min(180,x))-w/2,y:Math.max(-90,Math.min(90,y))-h/2,w,h};
+  map.setAttribute("viewBox",`${box.x} ${box.y} ${box.w} ${box.h}`);
+  for(const c of map.querySelectorAll("circle"))c.setAttribute("r",w/55);
+}
+const zoom=f=>view(box.x+box.w/2,box.y+box.h/2,box.w*f);
+function at(e){const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(map.getScreenCTM().inverse());return p}
+function openMap(title,start){
+  picking=!!start;$("mtitle").textContent=title;$("mok").hidden=!picking;$("mclose").textContent=picking?"Abbrechen":"Schließen";
+  marks=picking?[]:items.filter(has);picked=picking&&has(start)?{lat:start.lat,lon:start.lon}:null;
+  $("mhint").textContent=picking?"Tippe auf die Fundstelle. Mit zwei Fingern oder + / − zoomen.":marks.length?marks.length+" Fundorte. Tippe einen Punkt an.":"Noch keine Fundorte mit Position.";
+  map=world();$("mbox").replaceChildren(map);gestures();
+  for(const m of marks)map.append(dot(m));
+  if(picked)map.append(dot(picked));
+  $("mapdlg").showModal();
+  if(picked)view(picked.lon,-picked.lat,30);
+  else if(marks.length){const xs=marks.map(m=>m.lon),ys=marks.map(m=>-m.lat),r=map.clientHeight/map.clientWidth;
+    const a=Math.min(...xs),b=Math.max(...xs),c=Math.min(...ys),d=Math.max(...ys);
+    view((a+b)/2,(c+d)/2,Math.max(30,(b-a)*1.3,(d-c)*1.3/r))}
+  else view(10,-30,200);
+}
+function gestures(){
+  const pts=new Map();let moved=0,multi=false;
+  const mid=()=>{const a=[...pts.values()];return{clientX:(a[0].clientX+a[1].clientX)/2,clientY:(a[0].clientY+a[1].clientY)/2,d:Math.hypot(a[0].clientX-a[1].clientX,a[0].clientY-a[1].clientY)}};
+  map.onpointerdown=e=>{if(!pts.size){moved=0;multi=false}pts.set(e.pointerId,e);if(pts.size>1)multi=true;map.setPointerCapture(e.pointerId)};
+  map.onpointermove=e=>{const old=pts.get(e.pointerId);if(!old)return;
+    const before=pts.size===2?mid():old;pts.set(e.pointerId,e);const after=pts.size===2?mid():e;
+    moved+=Math.abs(e.clientX-old.clientX)+Math.abs(e.clientY-old.clientY);
+    const a=at(before),b=at(after);view(box.x+box.w/2+a.x-b.x,box.y+box.h/2+a.y-b.y,box.w);
+    if(pts.size===2&&after.d>0){const p=at(after),f=before.d/after.d,w=Math.min(360,Math.max(2,box.w*f)),k=w/box.w;
+      view(p.x+(box.x+box.w/2-p.x)*k,p.y+(box.y+box.h/2-p.y)*k,w)}
+  };
+  map.onpointercancel=e=>pts.delete(e.pointerId);
+  map.onpointerup=e=>{const was=pts.delete(e.pointerId);if(!was||multi||moved>10)return;const p=at(e);
+    if(picking){if(Math.abs(p.x)>180||Math.abs(p.y)>90)return;picked={lat:+(-p.y).toFixed(4),lon:+p.x.toFixed(4)};
+      map.querySelector("circle")?.remove();map.append(dot(picked));view(box.x+box.w/2,box.y+box.h/2,box.w);return}
+    let best=null,dist=box.w/18;for(const m of marks){const d=Math.hypot(m.lon-p.x,-m.lat-p.y);if(d<dist){best=m;dist=d}}
+    if(best){$("mapdlg").close();if($("view").open)$("view").close();show(best.id)}
+  };
+}
+$("zin").onclick=()=>zoom(.6);$("zout").onclick=()=>zoom(1/.6);
+$("mclose").onclick=()=>$("mapdlg").close();
+$("mapBtn").onclick=()=>openMap("Fundorte");
+
+// Punkt im Formular: undefined = unverändert, null = neu suchen
+let choice;
+$("pick").onclick=()=>openMap("Fundstelle setzen",choice||(choice===undefined&&has(editing)?editing:{}));
+$("mok").onclick=()=>{if(picked){choice=picked;$("posinfo").textContent="Punkt gesetzt. Mit »Speichern« übernehmen."}$("mapdlg").close()};
+$("unpick").onclick=()=>{choice=null;$("posinfo").textContent="Der Ort wird nach dem Speichern automatisch gesucht."};
+
+// Ortssuche über OpenStreetMap (nur online, höchstens eine Anfrage pro Sekunde)
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+async function lookup(q){
+  await wait(1100);
+  const r=await fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&accept-language=de&q="+encodeURIComponent(q));
+  if(!r.ok)throw new Error(r.status);
+  const [hit]=await r.json();return hit?{lat:Number(hit.lat),lon:Number(hit.lon)}:null;
+}
+let locating=false;
+async function locate(){
+  if(locating||!navigator.onLine)return;locating=true;
+  try{
+    for(let m;(m=items.find(x=>(x.ort||x.land)&&!has(x)&&x.pos!=="nf"));){
+      let hit=await lookup([m.ort,m.land].filter(Boolean).join(", ")),pos="auto";
+      if(!hit&&m.ort&&m.land){hit=await lookup(m.land);pos="land"}
+      await tx("readwrite",st=>{const g=st.get(m.id);g.onsuccess=()=>{const n=g.result;
+        if(n&&n.ort===m.ort&&n.land===m.land&&!has(n))st.put({...n,...(hit||{}),pos:hit?pos:"nf"})}});
+      await reload();
+      if($("view").open&&current===m.id)showPos(items.find(x=>x.id===m.id));
+    }
+  }catch(x){}
+  locating=false;
+}
+addEventListener("online",locate);
+function showPos(m){
+  $("vpos").textContent=m?posText(m):"";$("vmap").replaceChildren();if(!has(m))return;
+  const s=world();s.append(dot(m));$("vmap").append(s);
+  s.setAttribute("viewBox",`${m.lon-20} ${-m.lat-12} 40 24`);s.firstChild.nextSibling.setAttribute("r",.8);
+  s.onclick=()=>{openMap("Fundorte");view(m.lon,-m.lat,30)};
+}
+
 // Datenbank auf dem Gerät
 const open=()=>new Promise((ok,no)=>{const r=indexedDB.open("mineralien",1);
   r.onupgradeneeded=()=>r.result.createObjectStore("minerals",{keyPath:"id"});
@@ -256,13 +373,13 @@ $("bfile").onchange=async()=>{
   try{
     const d=JSON.parse(await f.text());if(d.app!=="mineralien"||!Array.isArray(d.minerals))throw 0;
     const rows=d.minerals.filter(m=>m&&typeof m.id==="string"&&typeof m.name==="string").map(m=>({...m,foto:fromData(m.foto),
-      preis:typeof m.preis==="number"?m.preis:null,wert:typeof m.wert==="number"?m.wert:null}));
-    await tx("readwrite",st=>{rows.forEach(r=>st.put(r))});await reload();info(rows.length+" Stücke wiederhergestellt.");
+      preis:typeof m.preis==="number"?m.preis:null,wert:typeof m.wert==="number"?m.wert:null,lat:Number.isFinite(m.lat)?m.lat:undefined,lon:Number.isFinite(m.lon)?m.lon:undefined}));
+    await tx("readwrite",st=>{rows.forEach(r=>st.put(r))});await reload();info(rows.length+" Stücke wiederhergestellt.");locate();
   }catch(x){info("Diese Datei ist keine gültige Sicherung.")}
 };
 
 (async()=>{
-  try{db=await open();await reload();$("add").disabled=false}
+  try{db=await open();await reload();$("add").disabled=false;locate()}
   catch(x){$("msg").hidden=false;$("msg").textContent="Speicher nicht verfügbar. Nutze Safari ohne privaten Modus."}
   navigator.storage?.persist?.();
 })();
